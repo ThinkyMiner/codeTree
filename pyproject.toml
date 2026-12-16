@@ -1,6 +1,6 @@
 [project]
 name = "mcp-server-codetree"
-version = "0.2.0"
+dynamic = ["version"]
 description = "MCP server with 23 tools for structured code understanding via tree-sitter"
 readme = "README.md"
 license = "MIT"
@@ -53,6 +53,11 @@ Changelog = "https://github.com/ThinkyMiner/codeTree/releases"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+# The version lives in src/codetree/__init__.py only. The server reports it
+# to clients, so a second copy here would drift (it had: 0.1.0 vs 0.2.0).
+[tool.hatch.version]
+path = "src/codetree/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/codetree"]
