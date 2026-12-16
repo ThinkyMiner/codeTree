@@ -254,13 +254,19 @@ def test_cache_save_failure_does_not_fail_indexing(repo, monkeypatch):
 
 
 def test_atexit_does_not_pin_the_index(repo, monkeypatch):
+    from codetree import server as server_mod
     registered = []
     monkeypatch.setattr("codetree.server.atexit.register", registered.append)
+    monkeypatch.setattr(server_mod, "_ATEXIT_REGISTERED", False)
     mcp = create_server(str(repo))
 
-    # Only the SQLite store is registered — not IndexState, which owns every
-    # file's source through its indexer.
-    assert registered == [mcp._codetree_state.graph_store.close]
+    # One process-wide hook closes the tracked stores. Only the SQLite store
+    # is tracked, not IndexState, which owns every file's source through its
+    # indexer.
+    state = mcp._codetree_state
+    assert registered == [server_mod.close_all_stores]
+    assert state.graph_store in server_mod._OPEN_STORES
+    assert state not in server_mod._OPEN_STORES
 
 
 def test_index_status_reports_committed_graph_during_rebuild(repo, monkeypatch):

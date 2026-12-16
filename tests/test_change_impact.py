@@ -1,11 +1,11 @@
 import pytest
 import subprocess
-import tempfile
 from pathlib import Path
 from codetree.graph.store import GraphStore
 from codetree.graph.builder import GraphBuilder
 from codetree.graph.queries import GraphQueries
 from codetree.server import create_server
+from tests.temp_repo import temp_repo
 
 
 def _tool(mcp, name):
@@ -15,7 +15,7 @@ def _tool(mcp, name):
 
 @pytest.fixture
 def impact_repo():
-    with tempfile.TemporaryDirectory() as tmp:
+    with temp_repo() as tmp:
         p = Path(tmp)
         (p / "calc.py").write_text(
             'def add(a, b):\n    return a + b\n'
@@ -139,7 +139,7 @@ class TestChangeImpactByDiff:
 
 class TestChangeImpactMCPTool:
     def test_tool_exists(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with temp_repo() as tmp:
             p = Path(tmp)
             (p / "calc.py").write_text('def add(a, b):\n    return a + b\n')
             mcp = create_server(str(p))
@@ -148,7 +148,7 @@ class TestChangeImpactMCPTool:
             assert "impact" in result
 
     def test_tool_returns_changed_symbols(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with temp_repo() as tmp:
             p = Path(tmp)
             (p / "calc.py").write_text('def add(a, b):\n    return a + b\n')
             (p / "main.py").write_text(
@@ -163,7 +163,7 @@ class TestChangeImpactMCPTool:
             assert result["changed_symbols"][0]["name"] == "add"
 
     def test_tool_nonexistent_symbol(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with temp_repo() as tmp:
             p = Path(tmp)
             (p / "calc.py").write_text('def add(a, b):\n    return a + b\n')
             mcp = create_server(str(p))

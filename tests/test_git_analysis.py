@@ -2,10 +2,10 @@
 
 import pytest
 import subprocess
-import tempfile
 from pathlib import Path
 from codetree.graph.git_analysis import get_blame, get_churn, get_change_coupling
 from codetree.server import create_server
+from tests.temp_repo import temp_repo
 
 
 def _tool(mcp, name):
@@ -19,7 +19,7 @@ def _git(cmd, cwd):
 @pytest.fixture
 def git_repo():
     """Create a git repo with multiple commits for history analysis."""
-    with tempfile.TemporaryDirectory() as tmp:
+    with temp_repo() as tmp:
         p = Path(tmp)
 
         _git(["git", "init", "-q"], str(p))

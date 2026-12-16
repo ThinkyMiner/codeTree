@@ -1,8 +1,37 @@
 import atexit
+import threading
 from fastmcp import FastMCP
 from pathlib import Path
 from .index_state import IndexState
 from .indexer import _norm_rel
+
+
+# Graph stores opened by create_server(). A SQLite handle stays open for the
+# life of the server, and Windows cannot delete graph.db while it is open, so
+# tests and embedders need a way to release it before removing a repo.
+# One atexit hook for the process closes whatever is still open.
+_OPEN_STORES: list = []  # GraphStore instances not closed yet
+_STORES_LOCK = threading.Lock()
+_ATEXIT_REGISTERED = False
+
+
+def _register_store(store) -> None:
+    """Track an open graph store so close_all_stores() can close it."""
+    global _ATEXIT_REGISTERED
+    with _STORES_LOCK:
+        _OPEN_STORES.append(store)
+        if not _ATEXIT_REGISTERED:
+            atexit.register(close_all_stores)
+            _ATEXIT_REGISTERED = True
+
+
+def close_all_stores() -> None:
+    """Close every graph store this process opened. Idempotent."""
+    with _STORES_LOCK:
+        stores = list(_OPEN_STORES)
+        _OPEN_STORES.clear()
+    for store in stores:
+        store.close()
 
 
 def create_server(root: str, background: bool = False) -> FastMCP:
@@ -37,8 +66,8 @@ def create_server(root: str, background: bool = False) -> FastMCP:
     # Index + graph lifecycle. In background mode tools wait (bounded) for the
     # data they need instead of blocking server startup.
     state = IndexState(root)
-    # Register the store only: a reference to state would pin the whole index.
-    atexit.register(state.graph_store.close)
+    # Track the store only: a reference to state would pin the whole index.
+    _register_store(state.graph_store)
     if background:
         state.start_background()
     else:
