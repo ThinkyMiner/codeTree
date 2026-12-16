@@ -1,7 +1,7 @@
 import pytest
 import tempfile
 from pathlib import Path
-from codetree.graph.store import GraphStore
+from codetree.graph.store import GraphStore, SCHEMA_VERSION
 from codetree.graph.models import SymbolNode, Edge
 
 
@@ -24,13 +24,13 @@ class TestGraphStoreSchema:
 
     def test_schema_version_stored(self, store):
         val = store.get_meta("schema_version")
-        assert val == "1"
+        assert val == SCHEMA_VERSION
 
     def test_idempotent_open(self, store):
         # Opening twice should not fail
         store.close()
         store.open()
-        assert store.get_meta("schema_version") == "1"
+        assert store.get_meta("schema_version") == SCHEMA_VERSION
 
 
 class TestSymbolCRUD:
@@ -222,3 +222,43 @@ class TestBatchWrites:
         store.upsert_edges([])
         store.upsert_files([])
         assert store.stats() == {"files": 0, "symbols": 0, "edges": 0}
+
+
+def _store_with_one_symbol(path) -> GraphStore:
+    store = GraphStore(str(path))
+    store.open()
+    store.begin()
+    store.upsert_symbol(SymbolNode(
+        qualified_name="a.py::fn", name="fn", kind="function",
+        file_path="a.py", start_line=1, end_line=None, parent_qn=None,
+        doc="", params="", is_test=False, is_entry_point=False))
+    store.commit()
+    return store
+
+
+def test_schema_version_mismatch_clears_data(tmp_path):
+    """A graph written with another schema version is dropped and rebuilt."""
+    store = _store_with_one_symbol(tmp_path)
+    # Simulate a graph written by an older codetree.
+    store._conn.execute("UPDATE meta SET value='1' WHERE key='schema_version'")
+    store._conn.commit()
+    store.close()
+
+    reopened = GraphStore(str(tmp_path))
+    reopened.open()
+    try:
+        assert reopened.stats()["symbols"] == 0
+        assert reopened.get_meta("schema_version") == SCHEMA_VERSION
+    finally:
+        reopened.close()
+
+
+def test_matching_schema_version_keeps_data(tmp_path):
+    _store_with_one_symbol(tmp_path).close()
+
+    reopened = GraphStore(str(tmp_path))
+    reopened.open()
+    try:
+        assert reopened.stats()["symbols"] == 1
+    finally:
+        reopened.close()

@@ -1,7 +1,7 @@
 import pytest
-import tempfile
 from pathlib import Path
 from codetree.server import create_server
+from tests.temp_repo import temp_repo
 
 
 def _tool(mcp, name):
@@ -11,7 +11,7 @@ def _tool(mcp, name):
 
 @pytest.fixture
 def mcp_with_dataflow():
-    with tempfile.TemporaryDirectory() as tmp:
+    with temp_repo() as tmp:
         p = Path(tmp)
         (p / "app.py").write_text(
             'def process(request):\n'

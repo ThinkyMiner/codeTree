@@ -1,5 +1,20 @@
 import pytest
 
+from codetree.server import close_all_stores
+
+
+@pytest.fixture(autouse=True)
+def _close_graph_stores():
+    """Close any graph store a test left open.
+
+    Tests that build a repo in a temporary directory use
+    tests.temp_repo.temp_repo(), which closes stores before the directory
+    is removed; this fixture runs too late for that. It keeps stores from
+    piling up across the run instead, one SQLite handle per create_server().
+    """
+    yield
+    close_all_stores()
+
 
 @pytest.fixture
 def sample_repo(tmp_path):

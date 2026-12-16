@@ -1,14 +1,14 @@
 import pytest
-import tempfile
 from pathlib import Path
 from codetree.indexer import Indexer
 from codetree.graph.dataflow import extract_dataflow, extract_taint_paths, extract_cross_function_taint
 from codetree.server import create_server
+from tests.temp_repo import temp_repo
 
 
 @pytest.fixture
 def py_indexer():
-    with tempfile.TemporaryDirectory() as tmp:
+    with temp_repo() as tmp:
         p = Path(tmp)
         (p / "app.py").write_text(
             'def process(request):\n'
@@ -103,7 +103,7 @@ class TestTaintPaths:
 
 @pytest.fixture
 def cross_file_repo():
-    with tempfile.TemporaryDirectory() as tmp:
+    with temp_repo() as tmp:
         p = Path(tmp)
         (p / "handler.py").write_text(
             'def handle_request(request):\n'

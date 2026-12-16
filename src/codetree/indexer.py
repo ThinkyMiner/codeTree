@@ -8,6 +8,16 @@ from .languages.base import LanguagePlugin
 from .registry import get_plugin
 
 
+def _norm_rel(path: str | Path) -> str:
+    """Normalize a repo-relative path to POSIX separators.
+
+    Index keys are POSIX-style on every platform. Agents pass both
+    `src/a.py` and `src\\a.py`, and on Windows `str(Path.relative_to(...))`
+    yields backslashes, so keys built that way broke forward-slash lookups.
+    """
+    return str(path).replace("\\", "/")
+
+
 @dataclass
 class FileEntry:
     path: Path
@@ -230,10 +240,10 @@ class Indexer:
         self.cached_candidates = []
         if files is None:
             files = self.discover_files()
-        self._discovery_order = [str(f.relative_to(self.root)) for f in files]
+        self._discovery_order = [f.relative_to(self.root).as_posix() for f in files]
         total = len(files)
         for done, candidate in enumerate(files, start=1):
-            rel = str(candidate.relative_to(self.root))
+            rel = candidate.relative_to(self.root).as_posix()
             try:
                 mtime = candidate.stat().st_mtime
             except OSError:
@@ -257,7 +267,7 @@ class Indexer:
         plugin = get_plugin(py_file)
         if plugin is None:
             return
-        self._index[rel_path] = FileEntry(
+        self._index[_norm_rel(rel_path)] = FileEntry(
             path=py_file,
             source=source,
             skeleton=skeleton,
@@ -270,12 +280,16 @@ class Indexer:
         # are complete, the caller must invoke _rebuild_definitions() to rebuild
         # the definition index from _index (DATA-01, DATA-02, DATA-03 fix).
 
+    def get_entry(self, rel_path: str) -> FileEntry | None:
+        """Index lookup accepting both / and \\ separators (agents use both)."""
+        return self._index.get(_norm_rel(rel_path))
+
     def get_skeleton(self, rel_path: str) -> list[dict]:
-        entry = self._index.get(rel_path)
+        entry = self.get_entry(rel_path)
         return entry.skeleton if entry else []
 
     def get_symbol(self, rel_path: str, symbol_name: str) -> tuple[str, int] | None:
-        entry = self._index.get(rel_path)
+        entry = self.get_entry(rel_path)
         if entry is None:
             return None
         return entry.plugin.extract_symbol_source(entry.source, symbol_name)
@@ -288,7 +302,7 @@ class Indexer:
         return results
 
     def get_call_graph(self, rel_path: str, function_name: str) -> dict:
-        entry = self._index.get(rel_path)
+        entry = self.get_entry(rel_path)
         calls = entry.plugin.extract_calls_in_function(entry.source, function_name) if entry else []
         callers = []
         for rp, e in self._index.items():
@@ -350,6 +364,7 @@ class Indexer:
         """
         dead = []
         if file_path:
+            file_path = _norm_rel(file_path)
             files_to_check = {file_path: self._index[file_path]} if file_path in self._index else {}
         else:
             files_to_check = self._index
@@ -391,7 +406,7 @@ class Indexer:
         """
         self._ensure_call_graph()
 
-        target_key = f"{file_path}::{symbol_name}"
+        target_key = f"{_norm_rel(file_path)}::{symbol_name}"
 
         def _bfs(graph: dict[str, set[str]], start: str) -> list[dict]:
             """BFS through graph, returning nodes with depth."""
@@ -432,7 +447,7 @@ class Indexer:
 
         Returns None if file not found.
         """
-        entry = self._index.get(rel_path)
+        entry = self.get_entry(rel_path)
         if entry is None:
             return None
         return entry.plugin.get_ast_sexp(
@@ -444,7 +459,7 @@ class Indexer:
 
         Returns None if file not found.
         """
-        entry = self._index.get(rel_path)
+        entry = self.get_entry(rel_path)
         if entry is None:
             return None
         return entry.plugin.extract_variables(entry.source, fn_name)
@@ -571,7 +586,7 @@ class Indexer:
         # Build results
         results = []
         for i, (f, name, typ, line) in enumerate(nodes):
-            if file_path and f != file_path:
+            if file_path and f != _norm_rel(file_path):
                 continue
             results.append({
                 "file": f,
@@ -607,6 +622,7 @@ class Indexer:
         Returns:
             list of {"file", "name", "line", "confidence", "reason"}, sorted by confidence desc.
         """
+        file_path = _norm_rel(file_path)
         if file_path not in self._index:
             return []
 
@@ -716,7 +732,7 @@ class Indexer:
             if len(functions) < 2:
                 continue
             if file_path:
-                if not any(f["file"] == file_path for f in functions):
+                if not any(f["file"] == _norm_rel(file_path) for f in functions):
                     continue
             clone_groups.append({
                 "hash": h,

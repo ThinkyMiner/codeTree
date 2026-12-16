@@ -21,7 +21,7 @@ from .cache import Cache
 from .graph.builder import GraphBuilder
 from .graph.queries import GraphQueries
 from .graph.store import GraphStore
-from .indexer import Indexer
+from .indexer import Indexer, _norm_rel
 
 
 
@@ -118,7 +118,9 @@ class IndexState:
 
         indexer = Indexer(self.root)
         files = indexer.discover_files()
-        self._discovered = {str(f.relative_to(self.root)) for f in files}
+        # POSIX keys on every platform: str(relative_to) gives backslashes on
+        # Windows, and every lookup compares against _norm_rel() forms.
+        self._discovered = {f.relative_to(self.root).as_posix() for f in files}
         self.files_total = len(files)
         self.files_ready.set()
 
@@ -206,7 +208,8 @@ class IndexState:
         if self.index_ready.is_set():
             return self.indexer
         partial = Indexer(self.root)
-        for rel_path in dict.fromkeys(rel_paths):
+        # Tool arguments arrive with either separator; keys are POSIX.
+        for rel_path in dict.fromkeys(_norm_rel(p) for p in rel_paths):
             if rel_path not in self._discovered:
                 continue
             entry = partial.index_file(self.root / rel_path)

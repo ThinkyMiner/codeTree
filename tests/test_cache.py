@@ -1,3 +1,5 @@
+import sys
+
 import pytest
 from codetree.cache import Cache
 
@@ -39,6 +41,7 @@ def test_cache_creates_directory_if_missing(tmp_path):
     assert cache_dir.exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX permission bits")
 def test_cache_file_is_world_readable_like_before(tmp_path):
     import os
     import stat
@@ -53,3 +56,56 @@ def test_cache_file_is_world_readable_like_before(tmp_path):
     os.chmod(cache_file, 0o600)  # a user's explicit choice is kept
     cache.save()
     assert stat.S_IMODE(cache_file.stat().st_mode) == 0o600
+
+
+def _busy_replace(fail_times):
+    """An os.replace that fails like Windows does while the target is busy."""
+    import os
+    real_replace = os.replace
+    calls = []
+
+    def replace(src, dst):
+        calls.append(dst)
+        if len(calls) <= fail_times:
+            raise PermissionError(13, "Access is denied")
+        real_replace(src, dst)
+
+    return replace, calls
+
+
+def test_save_waits_out_a_busy_cache_file(tmp_path, monkeypatch):
+    """On Windows, os.replace() fails while another save or a reader holds
+    index.json. The save retries instead of losing the update."""
+    import json
+    import codetree.cache as cache_mod
+
+    replace, calls = _busy_replace(fail_times=2)
+    monkeypatch.setattr(cache_mod, "_REPLACE_ATTEMPTS", 20)
+    monkeypatch.setattr(cache_mod.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(cache_mod.os, "replace", replace)
+
+    cache = Cache(tmp_path)
+    cache.set("a.py", {"mtime": 1.0, "skeleton": []})
+    cache.save()
+
+    assert len(calls) == 3
+    saved = json.loads((tmp_path / ".codetree" / "index.json").read_text())
+    assert saved["a.py"]["mtime"] == 1.0
+    assert list((tmp_path / ".codetree").glob("*.tmp")) == []
+
+
+def test_save_gives_up_on_a_lasting_permission_error(tmp_path, monkeypatch):
+    import codetree.cache as cache_mod
+
+    replace, calls = _busy_replace(fail_times=99)
+    monkeypatch.setattr(cache_mod, "_REPLACE_ATTEMPTS", 3)
+    monkeypatch.setattr(cache_mod.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(cache_mod.os, "replace", replace)
+
+    cache = Cache(tmp_path)
+    cache.set("a.py", {"mtime": 1.0, "skeleton": []})
+    with pytest.raises(PermissionError):
+        cache.save()
+
+    assert len(calls) == 3
+    assert list((tmp_path / ".codetree").glob("*.tmp")) == []

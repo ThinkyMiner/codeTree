@@ -2,7 +2,26 @@ import json
 import os
 import stat
 import tempfile
+import time
 from pathlib import Path
+
+# Windows refuses to replace a file while another thread or process is
+# replacing or reading it (PermissionError: access denied or a sharing
+# violation). That clears within milliseconds, so retry there for up to about
+# 1.5 s. Elsewhere rename() replaces atomically and a PermissionError is final.
+_REPLACE_ATTEMPTS = 20 if os.name == "nt" else 1
+
+
+def _replace(src: str, dst: Path) -> None:
+    """os.replace(), retried while Windows reports the target as busy."""
+    for attempt in range(_REPLACE_ATTEMPTS):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == _REPLACE_ATTEMPTS - 1:
+                raise
+            time.sleep(min(0.005 * 2 ** attempt, 0.1))
 
 
 class Cache:
@@ -36,7 +55,7 @@ class Cache:
             except OSError:
                 mode = 0o644
             os.chmod(tmp_name, mode)
-            os.replace(tmp_name, self._cache_file)
+            _replace(tmp_name, self._cache_file)
         except BaseException:
             Path(tmp_name).unlink(missing_ok=True)
             raise
