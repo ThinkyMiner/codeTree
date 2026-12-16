@@ -8,10 +8,16 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
+    defaults:
+      run:
+        # The install step uses POSIX shell syntax; Windows runners ship bash.
+        shell: bash
 
     steps:
       - uses: actions/checkout@v4
