@@ -20,7 +20,7 @@ def _git(cwd, *args):
 
 
 def _rel_files(indexer: Indexer) -> set[str]:
-    return {str(f.relative_to(indexer.root)) for f in indexer.files}
+    return {f.relative_to(indexer.root).as_posix() for f in indexer.files}
 
 
 def _make_repo(path: Path) -> Path:
@@ -274,7 +274,7 @@ def test_conflicted_file_is_discovered_once(tmp_path):
 
     files = Indexer(repo).discover_files()
 
-    assert [str(f.relative_to(repo)) for f in files] == ["app.py"]
+    assert [f.relative_to(repo).as_posix() for f in files] == ["app.py"]
 
 
 def test_index_order_does_not_depend_on_cache(tmp_path):

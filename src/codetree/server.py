@@ -2,6 +2,7 @@ import atexit
 from fastmcp import FastMCP
 from pathlib import Path
 from .index_state import IndexState
+from .indexer import _norm_rel
 
 
 def create_server(root: str, background: bool = False) -> FastMCP:
@@ -20,6 +21,9 @@ def create_server(root: str, background: bool = False) -> FastMCP:
         """Return an error string if file_path escapes the repo root, else None."""
         if not file_path:
             return None  # Optional paths — let downstream handle None/empty
+        # Judge the POSIX form: tools normalize backslashes before use, so a
+        # '..\' path must be checked as the '../' path it will become.
+        file_path = _norm_rel(file_path)
         # Reject absolute paths immediately (OS-specific safety before resolve)
         if Path(file_path).is_absolute():
             return f"Error: path '{file_path}' must be relative to the repo root — access denied"
@@ -112,7 +116,7 @@ def create_server(root: str, background: bool = False) -> FastMCP:
         if not skeleton:
             return f"File not found or empty: {file_path}"
 
-        entry = indexer._index.get(file_path)
+        entry = indexer.get_entry(file_path)
         has_errors = entry.has_errors if entry else False
         return _format_skeleton(skeleton, fmt=format, has_errors=has_errors)
 
@@ -202,7 +206,7 @@ def create_server(root: str, background: bool = False) -> FastMCP:
         indexer = state.indexer_for_files([file_path])
         if indexer is None:
             return state.not_ready_message()
-        entry = indexer._index.get(file_path)
+        entry = indexer.get_entry(file_path)
         if entry is None:
             return f"File not found: {file_path}"
         imports = entry.plugin.extract_imports(entry.source)
@@ -238,7 +242,7 @@ def create_server(root: str, background: bool = False) -> FastMCP:
                 parts.append(f"File not found or empty: {fp}")
                 parts.append("")
                 continue
-            entry = indexer._index.get(fp)
+            entry = indexer.get_entry(fp)
             has_errors = entry.has_errors if entry else False
             parts.append(_format_skeleton(skeleton, fmt=format, has_errors=has_errors))
             parts.append("")
@@ -286,7 +290,7 @@ def create_server(root: str, background: bool = False) -> FastMCP:
         indexer = state.indexer_for_files([file_path])
         if indexer is None:
             return state.not_ready_message()
-        entry = indexer._index.get(file_path)
+        entry = indexer.get_entry(file_path)
         if entry is None:
             return f"File not found: {file_path}"
         result = entry.plugin.compute_complexity(entry.source, function_name)
@@ -309,10 +313,11 @@ def create_server(root: str, background: bool = False) -> FastMCP:
         if file_path is not None:
             if err := _validate_path(file_path):
                 return err
+            file_path = _norm_rel(file_path)
         indexer = state.wait_for_index()
         if indexer is None:
             return state.not_ready_message()
-        if file_path and file_path not in indexer._index:
+        if file_path and indexer.get_entry(file_path) is None:
             return f"File not found: {file_path}"
         dead = indexer.find_dead_code(file_path=file_path)
         if not dead:
@@ -347,7 +352,7 @@ def create_server(root: str, background: bool = False) -> FastMCP:
         indexer = state.wait_for_index()
         if indexer is None:
             return state.not_ready_message()
-        if file_path not in indexer._index:
+        if indexer.get_entry(file_path) is None:
             return f"File not found: {file_path}"
         result = indexer.get_blast_radius(file_path, symbol_name)
         lines = [f"Blast radius for {symbol_name}() in {file_path}:"]
@@ -391,6 +396,7 @@ def create_server(root: str, background: bool = False) -> FastMCP:
         if file_path is not None:
             if err := _validate_path(file_path):
                 return err
+            file_path = _norm_rel(file_path)
         indexer = state.wait_for_index()
         if indexer is None:
             return state.not_ready_message()
@@ -484,7 +490,7 @@ def create_server(root: str, background: bool = False) -> FastMCP:
         indexer = state.wait_for_index()
         if indexer is None:
             return state.not_ready_message()
-        if file_path not in indexer._index:
+        if indexer.get_entry(file_path) is None:
             return f"File not found: {file_path}"
         tests = indexer.find_tests(file_path, symbol_name)
         if not tests:
@@ -540,7 +546,8 @@ def create_server(root: str, background: bool = False) -> FastMCP:
         """
         if not state.wait_for_graph():
             return {"error": state.not_ready_message("graph")}
-        results = graph_queries.resolve_symbol(query, kind=kind, path_hint=path_hint, limit=limit)
+        results = graph_queries.resolve_symbol(
+            query, kind=kind, path_hint=_norm_rel(path_hint) if path_hint else None, limit=limit)
         return {
             "query": query,
             "matches": [
@@ -577,7 +584,8 @@ def create_server(root: str, background: bool = False) -> FastMCP:
         if not state.wait_for_graph():
             return {"error": state.not_ready_message("graph")}
         return graph_queries.search_graph(
-            query=query, kind=kind, file_pattern=file_pattern,
+            query=query, kind=kind,
+            file_pattern=_norm_rel(file_pattern) if file_pattern else None,
             relationship=relationship, direction=direction,
             min_degree=min_degree, max_degree=max_degree,
             limit=limit, offset=offset,
@@ -627,14 +635,14 @@ def create_server(root: str, background: bool = False) -> FastMCP:
             indexer = state.wait_for_index()
             if indexer is None:
                 return {"error": state.not_ready_message()}
-            if file_path not in indexer._index:
+            if indexer.get_entry(file_path) is None:
                 return {"error": f"File not found: {file_path}"}
-            return extract_cross_function_taint(indexer, file_path, function_name, depth=depth)
+            return extract_cross_function_taint(indexer, _norm_rel(file_path), function_name, depth=depth)
 
         indexer = state.indexer_for_files([file_path])
         if indexer is None:
             return {"error": state.not_ready_message()}
-        entry = indexer._index.get(file_path)
+        entry = indexer.get_entry(file_path)
         if entry is None:
             return {"error": f"File not found: {file_path}"}
 
@@ -687,6 +695,7 @@ def create_server(root: str, background: bool = False) -> FastMCP:
         if file_path is not None:
             if err := _validate_path(file_path):
                 return err
+            file_path = _norm_rel(file_path)
         if not state.wait_for_graph():
             return state.not_ready_message("graph")
         result = graph_queries.get_dependency_graph(file_path=file_path, format=format)
@@ -714,6 +723,7 @@ def create_server(root: str, background: bool = False) -> FastMCP:
         if file_path is not None:
             if err := _validate_path(file_path):
                 return err
+            file_path = _norm_rel(file_path)
 
         if mode == "blame":
             if not file_path:
@@ -769,6 +779,7 @@ def create_server(root: str, background: bool = False) -> FastMCP:
         if file_path is not None:
             if err := _validate_path(file_path):
                 return err
+            file_path = _norm_rel(file_path)
         if not state.wait_for_graph():
             return state.not_ready_message("graph")
         indexer = state.indexer

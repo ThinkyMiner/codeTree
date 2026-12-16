@@ -418,7 +418,7 @@ def test_indexer_skips_egg_info(tmp_path):
 
     indexer = Indexer(tmp_path)
     indexer.build()
-    files = {str(f.relative_to(tmp_path)) for f in indexer.files}
+    files = {f.relative_to(tmp_path).as_posix() for f in indexer.files}
     assert "real.py" in files
     assert "mypackage.egg-info/setup.py" not in files
 
@@ -432,7 +432,7 @@ def test_indexer_skips_symlinks(tmp_path):
 
     indexer = Indexer(tmp_path)
     indexer.build()
-    files = {str(f.relative_to(tmp_path)) for f in indexer.files}
+    files = {f.relative_to(tmp_path).as_posix() for f in indexer.files}
     assert "real.py" in files
     assert "link.py" not in files
 
@@ -448,7 +448,7 @@ def test_indexer_skips_symlinked_dirs(tmp_path):
 
     indexer = Indexer(tmp_path)
     indexer.build()
-    files = {str(f.relative_to(tmp_path)) for f in indexer.files}
+    files = {f.relative_to(tmp_path).as_posix() for f in indexer.files}
     assert "src/main.py" in files
     # Files under linked_src should not be indexed
     assert "linked_src/main.py" not in files
