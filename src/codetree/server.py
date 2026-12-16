@@ -1,6 +1,7 @@
 import atexit
 from fastmcp import FastMCP
 from pathlib import Path
+from . import __version__
 from .index_state import IndexState
 
 
@@ -13,7 +14,7 @@ def create_server(root: str, background: bool = False) -> FastMCP:
             MCP handshake immediately (used by `codetree`). When False (default,
             used by tests and embedding), indexing completes before returning.
     """
-    mcp = FastMCP("codetree")
+    mcp = FastMCP("codetree", version=__version__)
     root_path = Path(root)
 
     def _validate_path(file_path: str | None, _root: Path = root_path) -> str | None:
