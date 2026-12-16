@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 from .models import SymbolNode, Edge
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -66,11 +66,20 @@ class GraphStore:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
             self._conn.executescript(_SCHEMA_SQL)
-            # Set schema version if not exists
+            # Enforce the schema version: on a mismatch, drop all data so the
+            # graph is rebuilt from scratch. v2: POSIX file paths (graphs built
+            # on Windows before held backslash paths).
             cur = self._conn.execute("SELECT value FROM meta WHERE key='schema_version'")
-            if cur.fetchone() is None:
+            row = cur.fetchone()
+            if row is not None and row[0] != SCHEMA_VERSION:
+                self._conn.executescript(
+                    "DELETE FROM edges; DELETE FROM symbols; "
+                    "DELETE FROM files; DELETE FROM meta;"
+                )
+                row = None
+            if row is None:
                 self._conn.execute(
-                    "INSERT INTO meta (key, value) VALUES ('schema_version', ?)",
+                    "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_version', ?)",
                     (SCHEMA_VERSION,),
                 )
                 self._conn.commit()
