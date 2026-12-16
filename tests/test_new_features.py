@@ -423,8 +423,30 @@ def test_indexer_skips_egg_info(tmp_path):
     assert "mypackage.egg-info/setup.py" not in files
 
 
+
+def _symlinks_available(tmp_path) -> bool:
+    """Whether this process may create symlinks.
+
+    Windows needs Developer Mode or an elevated shell and otherwise fails
+    with WinError 1314, which says nothing about the indexer under test.
+    """
+    target = tmp_path / "_symlink_probe_target"
+    target.write_text("")
+    link = tmp_path / "_symlink_probe_link"
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):
+        return False
+    finally:
+        link.unlink(missing_ok=True)
+        target.unlink(missing_ok=True)
+    return True
+
+
 def test_indexer_skips_symlinks(tmp_path):
     """The indexer should skip symlinked files."""
+    if not _symlinks_available(tmp_path):
+        pytest.skip("creating symlinks is not permitted on this host")
     real = tmp_path / "real.py"
     real.write_text("def real_fn(): pass\n")
     link = tmp_path / "link.py"
@@ -439,6 +461,8 @@ def test_indexer_skips_symlinks(tmp_path):
 
 def test_indexer_skips_symlinked_dirs(tmp_path):
     """The indexer should not follow symlinked directories."""
+    if not _symlinks_available(tmp_path):
+        pytest.skip("creating symlinks is not permitted on this host")
     real_dir = tmp_path / "src"
     real_dir.mkdir()
     (real_dir / "main.py").write_text("def main(): pass\n")

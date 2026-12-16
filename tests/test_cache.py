@@ -1,3 +1,5 @@
+import sys
+
 import pytest
 from codetree.cache import Cache
 
@@ -39,6 +41,7 @@ def test_cache_creates_directory_if_missing(tmp_path):
     assert cache_dir.exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX permission bits")
 def test_cache_file_is_world_readable_like_before(tmp_path):
     import os
     import stat

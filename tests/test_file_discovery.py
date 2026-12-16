@@ -251,7 +251,24 @@ def test_walk_fallback_skips_worktrees_but_keeps_nested_repositories(tmp_path):
     assert _rel_files(indexer) == {"main.py", "vendor_repo/lib.py"}
 
 
+def _non_utf8_names_supported(tmp_path) -> bool:
+    """Whether this filesystem can store a file name that is not valid UTF-8.
+
+    Windows file names are UTF-16, so os.fsdecode() cannot even map such bytes
+    to a name there, and macOS APFS refuses them (EILSEQ).
+    """
+    try:
+        probe = tmp_path / os.fsdecode(b"probe\xe9")
+        probe.write_text("")
+    except (UnicodeError, OSError):
+        return False
+    probe.unlink()
+    return True
+
+
 def test_non_utf8_file_names_are_indexed_in_git_mode(tmp_path):
+    if not _non_utf8_names_supported(tmp_path):
+        pytest.skip("this filesystem cannot store non-UTF-8 file names")
     repo = _make_repo(tmp_path / "repo")
     name = os.fsdecode(b"caf\xe9.py")
     (repo / name).write_text("def cafe():\n    pass\n")
